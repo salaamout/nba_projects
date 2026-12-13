@@ -2,9 +2,37 @@ from __future__ import annotations
 
 import sqlite3
 import os
+import threading
 from contextlib import contextmanager
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "nba.db")
+
+# ---------------------------------------------------------------------------
+# Data version
+# In-process generation counter used as the key for computed-result caches.
+# Every code path that writes rating inputs (app write routes, run_scrape)
+# calls bump_data_version() after committing.  Writes made by a separate
+# process (e.g. scripts/) are not seen until the app restarts.
+# ---------------------------------------------------------------------------
+
+_data_generation = 0
+_data_generation_lock = threading.Lock()
+
+
+def bump_data_version() -> None:
+    """Invalidate all cached computed results."""
+    global _data_generation
+    with _data_generation_lock:
+        _data_generation += 1
+
+
+def data_version() -> tuple:
+    """Return a hashable key for the current data state.
+
+    Includes DB_PATH so that pointing at a different database (as the tests
+    do) never serves results cached from another one.
+    """
+    return (DB_PATH, _data_generation)
 
 
 def get_conn():
@@ -177,6 +205,38 @@ def init_db():
                     round         TEXT    NOT NULL,
                     PRIMARY KEY (season_year, team1_abbr, team2_abbr)
                 )""",
+            ],
+        ),
+        # v3 — games behind the Current Season Statistics page
+        (
+            "Add current_season_games table",
+            [
+                """CREATE TABLE IF NOT EXISTS current_season_games (
+                    game_id      TEXT    PRIMARY KEY,
+                    season_year  INTEGER NOT NULL,
+                    game_date    TEXT    NOT NULL,
+                    home_team    TEXT    NOT NULL,
+                    away_team    TEXT    NOT NULL,
+                    home_points  INTEGER NOT NULL,
+                    away_points  INTEGER NOT NULL,
+                    possessions  REAL    NOT NULL,
+                    neutral_site INTEGER NOT NULL DEFAULT 0
+                )""",
+            ],
+        ),
+        # v4 — shooting totals for the 3P/FT luck adjustment; existing rows stay
+        # NULL until the next refresh re-fetches their box scores
+        (
+            "Add 3P/FT makes and attempts to current_season_games",
+            [
+                "ALTER TABLE current_season_games ADD COLUMN home_three_made INTEGER",
+                "ALTER TABLE current_season_games ADD COLUMN home_three_att INTEGER",
+                "ALTER TABLE current_season_games ADD COLUMN home_ft_made INTEGER",
+                "ALTER TABLE current_season_games ADD COLUMN home_ft_att INTEGER",
+                "ALTER TABLE current_season_games ADD COLUMN away_three_made INTEGER",
+                "ALTER TABLE current_season_games ADD COLUMN away_three_att INTEGER",
+                "ALTER TABLE current_season_games ADD COLUMN away_ft_made INTEGER",
+                "ALTER TABLE current_season_games ADD COLUMN away_ft_att INTEGER",
             ],
         ),
     ]

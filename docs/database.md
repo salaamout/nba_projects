@@ -19,6 +19,7 @@ Connection helpers are in `db.py` (`get_conn()` and `db_conn()` context manager)
 | `playoff_series_rounds` | 804 | Maps team matchups → playoff round label |
 | `bbref_playoff_fetch_log` | 3 593 | Tracks which bbref playoff pages have been fetched |
 | `league_game_log_fetch_log` | 28 | Tracks which NBA.com league game-log pages have been fetched |
+| `current_season_games` | 1 230 per season | Finished regular-season games behind the Current Season Statistics page |
 | `watched_playoff_games` | 463 | Kyle's personal playoff game watch log |
 | `watched_game_players` | 1 937 | Players tagged to a watched game |
 
@@ -132,6 +133,23 @@ Tracks which NBA.com league game-log pages have been fetched.
 | `season_type` | TEXT PK | `'regular'` or `'playoff'` |
 | `player_or_team` | TEXT PK | `'player'` or `'team'` |
 | `fetched_at` | TEXT | ISO datetime |
+
+### `current_season_games`
+One row per finished regular-season game, fetched from ESPN. Team abbreviations are ESPN's (e.g. `GS`, `NY`, `UTAH`), not the nba_api ones used elsewhere.
+
+| Column | Type | Notes |
+|---|---|---|
+| `game_id` | TEXT PK | ESPN event ID |
+| `season_year` | INTEGER | Ending year, e.g. `2027` for 2026-27 |
+| `game_date` | TEXT | `YYYY-MM-DD`, US Eastern |
+| `home_team` | TEXT | ESPN abbreviation |
+| `away_team` | TEXT | ESPN abbreviation |
+| `home_points` | INTEGER | |
+| `away_points` | INTEGER | |
+| `possessions` | REAL | Estimated per team: FGA + 0.44 × FTA − OREB + TO, averaged across both teams |
+| `neutral_site` | INTEGER | `1` if neither team was at home |
+| `home_three_made`, `home_three_att`, `away_three_made`, `away_three_att` | INTEGER | 3-pointers by each team; NULL until a refresh backfills rows from before these columns existed |
+| `home_ft_made`, `home_ft_att`, `away_ft_made`, `away_ft_att` | INTEGER | Free throws by each team; NULL until backfilled, as above |
 
 ### `watched_playoff_games`
 Kyle's personal log of playoff games he has watched.

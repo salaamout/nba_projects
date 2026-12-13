@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>K.Y.L.E. — Current Season Statistics</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <h1>K.Y.L.E. NBA Stats</h1>
+    <div class="controls">
+      <button id="update-btn">⟳ Update Data</button>
+      <span id="spinner" class="spinner hidden"></span>
+      <span id="update-msg" class="update-msg"></span>
+
+      <a href="/" class="btn-nav">← Selected Players</a>
+      <a href="/all" class="btn-nav">All Players</a>
+      <a href="/cumulative" class="btn-nav">Cumulative</a>
+      <a href="/best3year" class="btn-nav">Best 3-Year</a>
+      <a href="/greatest" class="btn-nav">Greatest Seasons</a>
+      <a href="/watch_log" class="btn-nav">Watch Log</a>
+      <a href="/filter" class="btn-nav">Filter</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="all-players-intro">
+      <strong id="season-heading">Current season</strong>: points per 100 possessions, adjusted for strength of schedule.
+      <span id="season-summary"></span>
+      <br />
+      <strong>Adj Diff</strong> = Diff + Total Adj, where <strong>Total Adj</strong> = 3P Luck + FT Luck + Schedule + Venue.
+      <strong>Diff</strong> is points scored minus points allowed per 100 possessions.
+      <strong>3P Luck</strong> is (opponents' 3P% − league 3P%<span id="league-three"></span>) × opponents' 3PA per 100 possessions × 3.
+      <strong>FT Luck</strong> is (opponents' FT% − league FT%<span id="league-ft"></span>) × opponents' FTA per 100 possessions.
+      <strong>Schedule</strong> is the mean of the team's opponents' Diff + 3P Luck + FT Luck + Venue, excluding their games against the team.
+      <strong>Venue</strong> removes the league-average home edge<span id="home-edge"></span>
+      based on the team's mix of home and away games.
+      Possessions are estimated from box scores as FGA + 0.44 × FTA − OREB + TO, averaged across both teams.
+      Regular-season data from ESPN.
+    </div>
+    <div id="table-wrap">
+      <table id="kyle-table">
+        <thead>
+          <tr id="header-row"></tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+      </table>
+      <p id="empty-msg" class="empty-msg hidden">
+        No games stored yet for this season.
+      </p>
+    </div>
+  </main>
+
+  <script src="/static/current_season.js"></script>
+</body>
+</html>

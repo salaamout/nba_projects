@@ -18,14 +18,15 @@ from scraper import (
     _get_player_appearances,
     abbr_to_team_name_variants,
 )
+from db import data_version
 from services.kyle_service import compute_peak_windows
 
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Cache
-# key : (window, selected_ids_tuple, watch_log_count) or
-#       ("player", player_id, window, selected_ids_tuple, watch_log_count)
+# key : (window, data_version) or
+#       ("player", player_id, window, data_version)
 # value: fully-built, ordered list of candidate dicts
 #
 # Bounded to _SUGGEST_CACHE_MAX_SIZE entries (LRU eviction via OrderedDict).
@@ -54,22 +55,6 @@ def _cache_get(key):
 # ---------------------------------------------------------------------------
 # Private helpers
 # ---------------------------------------------------------------------------
-
-def _cache_key(conn, window: int) -> tuple:
-    selected_ids = tuple(sorted(
-        r[0] for r in conn.execute("SELECT DISTINCT player_id FROM selected_players").fetchall()
-    ))
-    watch_log_count = conn.execute("SELECT COUNT(*) FROM watched_playoff_games").fetchone()[0]
-    return (window, selected_ids, watch_log_count)
-
-
-def _player_cache_key(conn, player_id: int, window: int) -> tuple:
-    selected_ids = tuple(sorted(
-        r[0] for r in conn.execute("SELECT DISTINCT player_id FROM selected_players").fetchall()
-    ))
-    watch_log_count = conn.execute("SELECT COUNT(*) FROM watched_playoff_games").fetchone()[0]
-    return ("player", player_id, window, selected_ids, watch_log_count)
-
 
 def _ensure_appearances(conn, pid: int, meta: dict, player_name: str, years: list[int]) -> bool:
     """Fetch and cache playoff appearances for *pid* in the given *years*.
@@ -212,7 +197,7 @@ def get_suggestions(conn, window: int, skip: int) -> dict:
     Returns a result dict with ``"result": "found"`` on success, or a dict
     with ``"result": "none"`` when no unwatched games remain.
     """
-    cache_key = _cache_key(conn, window)
+    cache_key = (window, data_version())
 
     cached = _cache_get(cache_key)
     if cached is not None:
@@ -316,7 +301,7 @@ def get_suggestions_for_player(conn, player_id: int, window: int,
     ``"result": "none"``, ``"result": "missing_data"``, or
     ``"result": "error"`` otherwise.
     """
-    cache_key = _player_cache_key(conn, player_id, window)
+    cache_key = ("player", player_id, window, data_version())
 
     cached = _cache_get(cache_key)
     if cached is not None:

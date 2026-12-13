@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import time
 import unittest
+from datetime import date
 from unittest.mock import MagicMock, patch
 
 from bs4 import BeautifulSoup
@@ -22,6 +23,7 @@ from scraper import (
     _get,
     _normalize_bbref_round,
     _hist_abbr_for_static,
+    current_season_year,
 )
 
 
@@ -316,6 +318,23 @@ class TestHistAbbrForStatic(unittest.TestCase):
 
     def test_no_override_passes_through(self):
         self.assertEqual(_hist_abbr_for_static("LAL", 2005), "LAL")
+
+
+
+# ---------------------------------------------------------------------------
+# current_season_year
+# ---------------------------------------------------------------------------
+
+class TestCurrentSeasonYear(unittest.TestCase):
+
+    def test_september_is_finals_year(self):
+        self.assertEqual(current_season_year(date(2026, 9, 30)), 2026)
+
+    def test_october_rolls_to_next_year(self):
+        self.assertEqual(current_season_year(date(2026, 10, 1)), 2027)
+
+    def test_june_finals_is_same_year(self):
+        self.assertEqual(current_season_year(date(2027, 6, 15)), 2027)
 
 
 if __name__ == "__main__":

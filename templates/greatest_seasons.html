@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>K.Y.L.E. — Greatest Seasons</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <h1>K.Y.L.E. NBA Stats</h1>
+    <div class="controls">
+      <span id="spinner" class="spinner hidden"></span>
+      <span id="update-msg" class="update-msg"></span>
+
+      <label for="limit-select" style="font-weight:600;">Show:</label>
+      <select id="limit-select" class="btn-nav" style="padding:4px 8px;">
+        <option value="10">Top 10</option>
+        <option value="25" selected>Top 25</option>
+        <option value="50">Top 50</option>
+        <option value="100">Top 100</option>
+      </select>
+
+      <a href="/" class="btn-nav">← Selected Players</a>
+      <a href="/all" class="btn-nav">All Players</a>
+      <a href="/cumulative" class="btn-nav">Cumulative</a>
+      <a href="/best3year" class="btn-nav">Best 3-Year</a>
+      <a href="/watch_log" class="btn-nav">Watch Log</a>
+      <a href="/filter" class="btn-nav">Filter</a>
+      <a href="/current_season" class="btn-nav">Current Season Statistics</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="all-players-intro">
+      The highest single-season K.Y.L.E. ratings of all time, among each season's
+      selected players. <strong>Combined</strong> adds a player's regular season
+      and playoff ratings from the same year. Years are the year the season
+      ended; <em>*</em> marks a season still in progress.
+    </div>
+    <div class="greatest-grid">
+      <section>
+        <h2 class="section-title">Regular Season</h2>
+        <table class="profile-table greatest-table" id="regular-table"></table>
+      </section>
+      <section>
+        <h2 class="section-title">Playoffs</h2>
+        <table class="profile-table greatest-table" id="playoffs-table"></table>
+      </section>
+      <section>
+        <h2 class="section-title">Combined</h2>
+        <table class="profile-table greatest-table" id="combined-table"></table>
+      </section>
+    </div>
+  </main>
+
+  <script src="/static/greatest_seasons.js"></script>
+</body>
+</html>

@@ -20,7 +20,7 @@ pip install -r requirements.txt
 
 ### 3. Initialize the database
 
-This creates `nba.db` and seeds the 2026 Regular Season row:
+This creates `nba.db` with an empty schema. Seasons are added in the app with **Add New Season**:
 
 ```bash
 python db.py
@@ -38,10 +38,19 @@ Then open your browser and navigate to:
 http://127.0.0.1:5000
 ```
 
+Debug mode (auto-reload + Werkzeug debugger) is off by default. Turn it on for local development with `FLASK_DEBUG=1 python app.py`.
+
+### Phone access
+
+The app listens on `127.0.0.1` only. To use it from a phone, run `tailscale serve --bg 5000` on the Mac and open the tailnet URL (`tailscale serve status` prints it) on a phone signed in to the same Tailscale account. Use `serve`, never `funnel`: the app has no login. To keep the Mac awake while the app runs, use `caffeinate -i ./start.sh`. See [docs/phone_access_plan.md](docs/phone_access_plan.md) for the full setup.
+
 ## Using the App
 
 ### Fetch / update stats
-Click the **⟳ Update Data** button to scrape the latest 2026 regular season stats from basketball-reference.com. This takes ~10 seconds (rate-limited to be polite to the site). You must do this at least once before any players appear in the search box.
+Click the **⟳ Update Data** button to scrape the latest stats for the selected season from basketball-reference.com. This takes ~10 seconds (rate-limited to be polite to the site). You must do this at least once before any players appear in the search box.
+
+### Current Season Statistics
+The **Current Season Statistics** page ranks teams by point differential per 100 possessions, adjusted for opponents' 3-point and free-throw shooting luck, strength of schedule, and home/away mix. Games come from ESPN rather than stats.nba.com, and the page checks for new ones when opened if it hasn't in the last hour.
 
 ### Add players to your comparison set
 Type a player's name into the **Add player…** search box. Matching players will appear in a dropdown — click one (or press Enter) to add them to the table.

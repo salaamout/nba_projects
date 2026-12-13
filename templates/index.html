@@ -32,8 +32,10 @@
       <a href="/all" class="btn-nav">All Players →</a>
       <a href="/cumulative" class="btn-nav">Cumulative →</a>
       <a href="/best3year" class="btn-nav">Best 3-Year →</a>
+      <a href="/greatest" class="btn-nav">Greatest Seasons →</a>
       <a href="/watch_log" class="btn-nav">Watch Log →</a>
       <a href="/filter" class="btn-nav">Filter →</a>
+      <a href="/current_season" class="btn-nav">Current Season Statistics →</a>
     </div>
   </header>
 
@@ -58,7 +60,7 @@
       <p>Enter the season year and type. Data will be automatically fetched from basketball-reference.com.</p>
       <div class="form-row">
         <label for="new-season-year">Year</label>
-        <input id="new-season-year" type="number" min="1990" max="2100" placeholder="e.g. 2025" />
+        <input id="new-season-year" type="number" min="1990" max="2100" placeholder="e.g. {{ current_season_year }}" />
       </div>
       <div class="form-row">
         <label for="new-season-type">Type</label>

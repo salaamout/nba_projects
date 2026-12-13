@@ -13,11 +13,13 @@ All request and response bodies are JSON unless otherwise noted.
 4. [All-Players Scored View](#all-players-scored-view)
 5. [Cumulative K.Y.L.E.](#cumulative-kyle)
 6. [Best N-Year K.Y.L.E.](#best-n-year-kyle)
-7. [Suggest Game](#suggest-game)
-8. [Stats Patch](#stats-patch)
-9. [Scrape / Update](#scrape--update)
-10. [Player History](#player-history)
-11. [Watch Log](#watch-log)
+7. [Greatest Seasons](#greatest-seasons)
+8. [Suggest Game](#suggest-game)
+9. [Stats Patch](#stats-patch)
+10. [Scrape / Update](#scrape--update)
+11. [Player History](#player-history)
+12. [Watch Log](#watch-log)
+13. [Current Season Statistics](#current-season-statistics)
 
 ---
 
@@ -210,6 +212,15 @@ Return each player's best consecutive N-year K.Y.L.E. window.
 
 ---
 
+## Greatest Seasons
+
+### `GET /api/greatest_seasons?limit=<n>`
+Top single seasons by K.Y.L.E., among each season's selected players. `limit` defaults to 25 (max 500).
+
+Returns `{"regular": [...], "playoffs": [...], "combined": [...]}`, each sorted best first. Every entry has `player_id`, `name`, `season_year`, `regular_kyle`, `playoffs_kyle` (`null` if none), `total_kyle` and `in_progress`. Combined is regular plus playoffs for the same year, negative ratings included.
+
+---
+
 ## Suggest Game
 
 ### `GET /api/suggest_game?window=<n>&skip=<k>`
@@ -324,6 +335,41 @@ Return watch-log data (watched games and K.Y.L.E. scores) for a single player.
   "games": [ { "game_id": 5, "game_year": 2023, ... }, ... ]
 }
 ```
+
+---
+
+## Current Season Statistics
+
+### `GET /api/current_season_stats`
+Schedule-adjusted points-per-possession table from stored games, best team first. `stale` is `true` if this process has not refreshed in the last hour.
+
+**Response `200`**
+```json
+{
+  "season": "2026-27",
+  "game_count": 88,
+  "through": "2026-10-31",
+  "home_edge": 0.017,
+  "league_three_pct": 0.36,
+  "league_ft_pct": 0.78,
+  "stale": false,
+  "teams": [
+    {
+      "rank": 1, "team": "Houston Rockets", "games": 7, "wins": 6, "losses": 1,
+      "home": 3, "away": 4, "ppp": 1.188, "opp_ppp": 1.066, "ppp_diff": 0.122,
+      "three_luck": 0.01, "ft_luck": 0.002, "schedule_adj": 0.037, "venue_adj": 0.002,
+      "total_adj": 0.051, "adj_ppp_diff": 0.173
+    }
+  ]
+}
+```
+
+### `POST /api/current_season_stats/refresh`
+Fetch newly finished games from ESPN. The first run of a season makes one request per day and per game, so it can take a minute or more.
+
+**Response `200`**: `{"games_added": 3, "stats": { ... }}`, where `stats` is the `GET` response above.
+
+**Response `502`**: `{"error": "..."}` if ESPN could not be reached. Games fetched before the failure are kept.
 
 ---
 

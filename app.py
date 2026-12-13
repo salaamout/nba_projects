@@ -1,23 +1,30 @@
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 
+import requests
 from flask import Flask, jsonify, request, render_template, abort
 from werkzeug.exceptions import HTTPException
 
-from db import init_db, db_conn
-from scraper import run_scrape, _fetched_seasons, _fetched_seasons_lock, _is_active_season, _fetch_league_game_log_nba
+from db import init_db, db_conn, bump_data_version
+from scraper import run_scrape, current_season_year, _fetched_seasons, _fetched_seasons_lock, _is_active_season, _fetch_league_game_log_nba
 import kyle
 import services.kyle_service    as kyle_service
 import services.watch_log_service as watch_log_service
 import services.player_service  as player_service
 import services.suggest_service as suggest_service
 import services.filter_service  as filter_service
+import services.current_season_service as current_season_service
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# Warnings and errors (e.g. scrape failures) are also written here when the
+# app is run directly; see __main__ below.
+ERROR_LOG_FILE = "app_errors.log"
 
 
 @app.errorhandler(Exception)
@@ -50,7 +57,7 @@ def _row_to_dict(row):
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", current_season_year=current_season_year())
 
 
 @app.route("/all")
@@ -68,6 +75,11 @@ def best3year_page():
     return render_template("best3year_kyle.html")
 
 
+@app.route("/greatest")
+def greatest_seasons_page():
+    return render_template("greatest_seasons.html")
+
+
 @app.route("/watch_log")
 def watch_log_page():
     return render_template("watch_log.html")
@@ -76,6 +88,11 @@ def watch_log_page():
 @app.route("/filter")
 def filter_page():
     return render_template("filter.html")
+
+
+@app.route("/current_season")
+def current_season_page():
+    return render_template("current_season.html")
 
 
 @app.route("/player/<int:player_id>")
@@ -126,6 +143,7 @@ def create_season():
         )
         new_id = cur.lastrowid
         conn.commit()
+        bump_data_version()
         row    = conn.execute("SELECT * FROM seasons WHERE id = ?", (new_id,)).fetchone()
 
     return jsonify(_row_to_dict(row)), 201
@@ -176,6 +194,7 @@ def delete_season(season_id):
         conn.execute("DELETE FROM player_stats   WHERE season_id = ?", (season_id,))
         deleted = conn.execute("DELETE FROM seasons WHERE id = ?", (season_id,)).rowcount
         conn.commit()
+        bump_data_version()
     if not deleted:
         abort(404)
     return jsonify({"ok": True})
@@ -266,6 +285,7 @@ def add_selected():
             (player_id, season_id),
         )
         conn.commit()
+        bump_data_version()
     return jsonify({"ok": True}), 201
 
 
@@ -276,6 +296,7 @@ def remove_selected(selected_id):
         if cur.rowcount == 0:
             return jsonify({"error": "not found"}), 404
         conn.commit()
+        bump_data_version()
     return jsonify({"ok": True})
 
 
@@ -289,6 +310,7 @@ def clear_selected():
         conn.execute("DELETE FROM selected_players WHERE season_id = ?", (season_id,))
         conn.execute("DELETE FROM player_stats   WHERE season_id = ?", (season_id,))
         conn.commit()
+        bump_data_version()
     return jsonify({"ok": True})
 
 
@@ -376,6 +398,20 @@ def best3year():
     with db_conn() as conn:
         result = kyle_service.compute_best3year(conn, window)
     return jsonify(result)
+
+
+# ---------------------------------------------------------------------------
+# Greatest Seasons
+# ---------------------------------------------------------------------------
+
+@app.route("/api/greatest_seasons")
+def greatest_seasons():
+    """Top single seasons: regular season, playoffs, and the two combined."""
+    limit = request.args.get("limit", 25, type=int)
+    limit = max(1, min(limit, 500))
+    with db_conn() as conn:
+        result = kyle_service.compute_greatest_seasons(conn)
+    return jsonify({key: rows[:limit] for key, rows in result.items()})
 
 
 # ---------------------------------------------------------------------------
@@ -477,6 +513,7 @@ def patch_stats(stats_id):
         for col, val in updates.items():
             conn.execute(_PATCHABLE[col], (val, stats_id))
         conn.commit()
+        bump_data_version()
     return jsonify({"ok": True})
 
 
@@ -492,9 +529,9 @@ def update():
     try:
         n = run_scrape(season_id)
         return jsonify({"ok": True, "players_upserted": n})
-    except Exception as exc:
-        logger.exception("Scrape failed")
-        return jsonify({"error": str(exc)}), 500
+    except Exception:
+        logger.exception("Scrape failed for season_id=%s", season_id)
+        return jsonify({"error": f"Scrape failed — details in {ERROR_LOG_FILE}"}), 500
 
 
 # ---------------------------------------------------------------------------
@@ -619,6 +656,7 @@ def create_watched_game():
                 (game_id, pid),
             )
         conn.commit()
+        bump_data_version()
         row = conn.execute(
             "SELECT g.*, p.name AS best_player_name FROM watched_playoff_games g "
             "LEFT JOIN players p ON p.id = g.best_player_id WHERE g.id = ?",
@@ -673,6 +711,7 @@ def update_watched_game(game_id):
                     (game_id, pid),
                 )
         conn.commit()
+        bump_data_version()
         row = conn.execute(
             "SELECT g.*, p.name AS best_player_name FROM watched_playoff_games g "
             "LEFT JOIN players p ON p.id = g.best_player_id WHERE g.id = ?",
@@ -691,6 +730,7 @@ def delete_watched_game(game_id):
             "DELETE FROM watched_playoff_games WHERE id = ?", (game_id,)
         ).rowcount
         conn.commit()
+        bump_data_version()
     if not deleted:
         abort(404)
     return jsonify({"ok": True})
@@ -702,6 +742,31 @@ def best_player_leaderboard():
     with db_conn() as conn:
         result = watch_log_service.compute_leaderboard(conn)
     return jsonify(result)
+
+
+# ---------------------------------------------------------------------------
+# Current Season Statistics
+# ---------------------------------------------------------------------------
+
+@app.route("/api/current_season_stats")
+def current_season_stats():
+    """Schedule-adjusted points-per-possession table for the current season."""
+    with db_conn() as conn:
+        result = current_season_service.get_stats(conn)
+    return jsonify(result)
+
+
+@app.route("/api/current_season_stats/refresh", methods=["POST"])
+def refresh_current_season_stats():
+    """Fetch newly finished games from ESPN and return the updated table."""
+    try:
+        with db_conn() as conn:
+            added = current_season_service.refresh_games(conn)
+            result = current_season_service.get_stats(conn)
+    except requests.RequestException:
+        logger.exception("Current season refresh failed")
+        return jsonify({"error": f"Could not reach ESPN — details in {ERROR_LOG_FILE}"}), 502
+    return jsonify({"games_added": added, "stats": result})
 
 
 # ---------------------------------------------------------------------------
@@ -730,6 +795,7 @@ def refresh_active_season():
             (season_year,),
         )
         conn.commit()
+        bump_data_version()
 
     keys_to_remove = {
         (season_year, "playoffs", "T"),
@@ -742,6 +808,7 @@ def refresh_active_season():
     with db_conn() as conn:
         _fetch_league_game_log_nba(season_year, "playoffs", "T", conn)
         _fetch_league_game_log_nba(season_year, "playoffs", "P", conn)
+    bump_data_version()
 
     logger.info("Admin: refreshed active-season game appearances for %s playoffs", season_year)
     return jsonify({"ok": True, "season_year": season_year, "message": "Active season data refreshed."})
@@ -750,4 +817,13 @@ def refresh_active_season():
 # ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    _error_handler = logging.FileHandler(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), ERROR_LOG_FILE)
+    )
+    _error_handler.setLevel(logging.WARNING)
+    _error_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logging.getLogger().addHandler(_error_handler)
+    # Debug mode exposes the Werkzeug console; opt in with FLASK_DEBUG=1.
+    # Bind to localhost only; phone access goes through `tailscale serve`.
+    debug = os.environ.get("FLASK_DEBUG") == "1"
+    app.run(debug=debug, host="127.0.0.1", port=5000)

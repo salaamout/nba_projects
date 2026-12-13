@@ -24,7 +24,7 @@ from datetime import datetime, date
 import requests
 from bs4 import BeautifulSoup, Comment
 
-from db import get_conn
+from db import bump_data_version, get_conn
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +65,16 @@ _fetched_seasons_lock = threading.Lock()
 
 # How long (in hours) to honour the fetch-log cache for an *active* playoffs season.
 ACTIVE_SEASON_TTL_HOURS = 4
+
+
+def current_season_year(today: date | None = None) -> int:
+    """Return the season year in progress (or next up) as of *today*.
+
+    season_year matches the calendar year of the Finals, so from October
+    onward it is next calendar year.
+    """
+    today = today or date.today()
+    return today.year + 1 if today.month >= 10 else today.year
 
 
 def _is_active_season(season_year: int, season_type: str) -> bool:
@@ -1567,6 +1577,7 @@ def run_scrape(season_id: int):
         _fetch_league_game_log_nba(year, season_type, "P", conn)
 
     conn.close()
+    bump_data_version()
     logger.info("Upserted %d player rows for season_id=%s", inserted, season_id)
     return inserted
 
@@ -1577,7 +1588,8 @@ if __name__ == "__main__":
     from db import init_db
 
     parser = argparse.ArgumentParser(description="Scrape NBA stats from basketball-reference")
-    parser.add_argument("--year", type=int, default=2026, help="Season year (e.g. 2026)")
+    parser.add_argument("--year", type=int, default=current_season_year(),
+                        help="Season year, i.e. the year of the Finals (default: current season)")
     parser.add_argument("--type", dest="season_type", choices=["regular", "playoffs"],
                         default="regular", help="Season type")
     parser.add_argument("--backfill", action="store_true",

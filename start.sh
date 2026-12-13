@@ -22,10 +22,19 @@ fi
 echo "Installing dependencies..."
 "$VENV_DIR/bin/pip" install -q -r requirements.txt
 
-# 3. Back up database to Google Drive (non-blocking — skips silently if not configured)
+# 3. Back up database to Google Drive (non-blocking — warns loudly on failure)
 echo "Running backup..."
-"$VENV_DIR/bin/python" scripts/backup.py 2>/dev/null && true
+if ! "$VENV_DIR/bin/python" scripts/backup.py; then
+    echo ""
+    echo "⚠️  WARNING: Google Drive backup FAILED. The watch log can't be re-scraped."
+    echo "    Diagnose with: $VENV_DIR/bin/python scripts/backup.py --check"
+    echo ""
+fi
 
 # 4. Start the app (db is initialised automatically inside app.py)
 echo "Starting app at http://127.0.0.1:5000"
+if command -v tailscale &>/dev/null; then
+    TS_URL=$(tailscale serve status 2>/dev/null | grep -o 'https://[^ ]*' | head -1 || true)
+    if [ -n "$TS_URL" ]; then echo "Phone access: $TS_URL"; fi
+fi
 "$VENV_DIR/bin/python" app.py

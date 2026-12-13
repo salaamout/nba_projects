@@ -6,19 +6,23 @@ fetch_selected_player_dicts(conn, season_id) -> list[dict]
 compute_cumulative(conn) -> list[dict]
 compute_peak_windows(conn, window) -> tuple[list[dict], dict]
 compute_best3year(conn, window) -> list[dict]
+compute_greatest_seasons(conn) -> dict[str, list[dict]]
 """
 from __future__ import annotations
 
 from collections import OrderedDict, defaultdict
+from datetime import date
 
 import kyle
+from db import data_version
+from scraper import _is_active_season, current_season_year
 from services.watch_log_service import get_watch_kyle_by_player
 
 # ---------------------------------------------------------------------------
-# LRU cache for computed ratings (keyed by DB fingerprint)
+# LRU cache for computed ratings (keyed by db.data_version())
 # Avoids re-computing from scratch on every HTTP request when data hasn't
-# changed.  The cache key encodes the selected-player set and watch-log count
-# so any mutation to the DB automatically produces a cache miss.
+# changed.  Every write bumps the data version, so any mutation to the DB
+# produces a cache miss.
 # ---------------------------------------------------------------------------
 
 _KYLE_CACHE_MAX_SIZE = 32
@@ -49,32 +53,6 @@ def _kyle_cache_get(key):
         return None
     _kyle_cache.move_to_end(key)
     return _kyle_cache[key]
-
-
-def _db_fingerprint(conn) -> tuple:
-    """Return a hashable fingerprint of the mutable DB state.
-
-    Encodes the full set of selected-player rows (by player_id + season_id),
-    the count of watched playoff games, and a checksum of player_stats so that
-    any change to selected players, watch log, or player stats produces a
-    different key and forces a cache miss.
-    """
-    selected = tuple(sorted(
-        (r[0], r[1])
-        for r in conn.execute(
-            "SELECT player_id, season_id FROM selected_players"
-        ).fetchall()
-    ))
-    watch_count = conn.execute(
-        "SELECT COUNT(*) FROM watched_playoff_games"
-    ).fetchone()[0]
-    # Include a stats checksum so that stat updates (bpm, minutes, etc.)
-    # also invalidate the cache.
-    stats_fingerprint = conn.execute(
-        "SELECT COUNT(*), TOTAL(bpm), TOTAL(minutes) FROM player_stats"
-    ).fetchone()
-    stats_key = (stats_fingerprint[0], round(stats_fingerprint[1], 4), round(stats_fingerprint[2], 4))
-    return (selected, watch_count, stats_key)
 
 
 # ---------------------------------------------------------------------------
@@ -182,14 +160,14 @@ def compute_cumulative(conn) -> list[dict]:
     Only seasons that have at least one selected player contribute a rating.
     Negative ratings are excluded (same rule as the original endpoint).
 
-    Results are cached in an in-process LRU cache keyed by a DB fingerprint
-    (selected-player set + watch-log count) so repeated requests within the
-    same "state" are served from memory without re-computing.
+    Results are cached in an in-process LRU cache keyed by the data version
+    so repeated requests within the same "state" are served from memory
+    without re-computing.
 
     Returns a list sorted by total_kyle descending, each entry containing:
     player_id, name, regular_kyle, playoffs_kyle, total_kyle.
     """
-    cache_key = ("cumulative", _db_fingerprint(conn))
+    cache_key = ("cumulative", data_version())
     cached = _kyle_cache_get(cache_key)
     if cached is not None:
         return cached
@@ -237,6 +215,83 @@ def compute_cumulative(conn) -> list[dict]:
         result.append(entry)
 
     result.sort(key=lambda x: x["total_kyle"], reverse=True)
+    _kyle_cache_set(cache_key, result)
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Greatest single seasons
+# ---------------------------------------------------------------------------
+
+def _is_in_progress(season_year: int, season_type: str) -> bool:
+    """True while the season's numbers can still change."""
+    if season_type == "playoffs":
+        return _is_active_season(season_year, season_type)
+    # The regular season runs October to April.
+    return season_year == current_season_year() and date.today().month in (10, 11, 12, 1, 2, 3, 4)
+
+def compute_greatest_seasons(conn) -> dict[str, list[dict]]:
+    """Rank every selected player-season by K.Y.L.E., three ways.
+
+    Returns ``{"regular": [...], "playoffs": [...], "combined": [...]}``, each
+    sorted best first.  Each entry is one player in one season year, with
+    player_id, name, season_year, regular_kyle, playoffs_kyle (``None`` if the
+    player has no rating there), total_kyle and in_progress.
+
+    ``combined`` sums the two ratings, negative ones included, as the Best
+    N-Year page does; a season with no playoffs counts its regular rating only.
+    """
+    cache_key = ("greatest_seasons", data_version())
+    cached = _kyle_cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    seasons = conn.execute(
+        """
+        SELECT DISTINCT s.id, s.season_year, s.season_type
+        FROM seasons s
+        JOIN selected_players sp ON sp.season_id = s.id
+        """
+    ).fetchall()
+
+    entries: dict[tuple[int, int], dict] = {}
+    for season in seasons:
+        year        = season["season_year"]
+        season_type = season["season_type"]
+        player_dicts = fetch_selected_player_dicts(conn, season["id"])
+
+        for p in _compute_season_kyle(conn, player_dicts, season_type, year):
+            rating = p.get("kyle_rating")
+            if rating is None:
+                continue
+            entry = entries.setdefault((p["player_id"], year), {
+                "player_id":     p["player_id"],
+                "name":          p["name"],
+                "season_year":   year,
+                "regular_kyle":  None,
+                "playoffs_kyle": None,
+                "in_progress":   False,
+            })
+            entry["regular_kyle" if season_type == "regular" else "playoffs_kyle"] = rating
+            if _is_in_progress(year, season_type):
+                entry["in_progress"] = True
+
+    for entry in entries.values():
+        entry["total_kyle"] = round(
+            (entry["regular_kyle"] or 0.0) + (entry["playoffs_kyle"] or 0.0), 4
+        )
+
+    def ranked(key: str) -> list[dict]:
+        return sorted(
+            (e for e in entries.values() if e[key] is not None),
+            key=lambda e: (-e[key], e["season_year"], e["name"]),
+        )
+
+    result = {
+        "regular":  ranked("regular_kyle"),
+        "playoffs": ranked("playoffs_kyle"),
+        "combined": ranked("total_kyle"),
+    }
     _kyle_cache_set(cache_key, result)
     return result
 
@@ -356,13 +411,13 @@ def compute_best3year(conn, window: int = 3) -> list[dict]:
       playoff_watched, playoff_played, window,
       ls_score, ls_wins, ls_losses, ls_comparisons.
 
-    Results are cached in an in-process LRU cache keyed by (window, DB
-    fingerprint) so repeated requests with the same window size and unchanged
+    Results are cached in an in-process LRU cache keyed by (window, data
+    version) so repeated requests with the same window size and unchanged
     data are served from memory without re-computing.
 
     Returns sorted by best_window_total descending.
     """
-    cache_key = ("best3year", window, _db_fingerprint(conn))
+    cache_key = ("best3year", window, data_version())
     cached = _kyle_cache_get(cache_key)
     if cached is not None:
         return cached

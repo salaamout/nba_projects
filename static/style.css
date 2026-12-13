@@ -763,3 +763,25 @@ a.player-link:hover {
   color: var(--text, #e6edf3);
   font-size: .9rem;
 }
+
+/* ── Greatest seasons page ────────────────────────────── */
+.greatest-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+.greatest-grid section {
+  flex: 1 1 340px;
+  overflow-x: auto;
+}
+.greatest-table { width: 100%; white-space: nowrap; }
+.greatest-table th,
+.greatest-table td {
+  padding: 6px 8px;
+  text-align: center;
+  border-bottom: 1px solid #21262d;
+}
+.greatest-table th { color: #8b949e; font-size: .72rem; }
+.greatest-table td:nth-child(2) { text-align: left; }
+.greatest-table td:nth-child(4) { color: #f78166; font-weight: 600; }
